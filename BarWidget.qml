@@ -347,8 +347,6 @@ BarWidget {
 
   Commons.Translations { id: strings; directory: Qt.resolvedUrl("i18n") }
 
-  readonly property string stateDir: (Quickshell.env("XDG_RUNTIME_DIR") || "/tmp") + "/claude-critter"
-
   // ---------------------------------------------------------------- polling
   //
   // One small shell a second: which sessions are alive, and what their mood
@@ -359,14 +357,13 @@ BarWidget {
     id: probe
     running: false
     command: ["sh", "-c",
-      "d=$1; [ -d \"$d\" ] || exit 0; cd \"$d\" || exit 0; " +
+      "d=${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/claude-critter; [ -d \"$d\" ] || exit 0; cd \"$d\" || exit 0; " +
       "for p in *.pid; do [ -f \"$p\" ] || continue; s=${p%.pid}; pid=$(cat \"$p\" 2>/dev/null); " +
       "if [ -n \"$pid\" ] && [ \"$(cat /proc/$pid/comm 2>/dev/null)\" = claude ]; then " +
       "w=$(cat \"$s\" 2>/dev/null); " +
       "if [ \"$w\" = idle ] || [ \"$w\" = done ]; then [ -n \"$(find \"$s\" -mmin -15 2>/dev/null)\" ] || continue; fi; " +
       "echo alive; echo \"$w\"; cat \"$s.wrote\" \"$s\".sub.* 2>/dev/null; " +
-      "else rm -f \"$p\" \"$s\" \"$s.wrote\" \"$s\".sub.*; fi; done; true",
-      "sh", root.stateDir]
+      "else rm -f \"$p\" \"$s\" \"$s.wrote\" \"$s\".sub.*; fi; done; true"]
     stdout: StdioCollector {
       waitForEnd: true
       onStreamFinished: root.applyProbe(text)
@@ -379,6 +376,58 @@ BarWidget {
     repeat: true
     triggeredOnStart: true
     onTriggered: if (!probe.running) probe.running = true
+  }
+
+  // Clicking its bed brings the Claude Code window forward: focus-claude.sh
+  // finds the busiest live session's terminal in Hyprland. The critter hops
+  // on the click; if no window can be found it also dims a moment, which
+  // shows even with reduced motion. Asleep it only stirs (opens its eyes,
+  // stops snoring): a session idle for a while still gets focused, and with
+  // none it dozes off again.
+  Process {
+    id: focuser
+    running: false
+    command: ["sh", decodeURIComponent(Qt.resolvedUrl("focus-claude.sh").toString().replace(/^file:\/\//, ""))]
+    onExited: (exitCode, exitStatus) => { if (exitCode !== 0 && root.mood !== "sleep") root.nudge() }
+  }
+
+  function focusClaude() {
+    if (mood === "sleep") stir()
+    else hop()
+    if (!focuser.running) focuser.running = true
+  }
+
+  // "Nothing to focus": a dim long enough not to read as a flicker, no
+  // motion needed.
+  property bool nudged: false
+  Timer { id: nudgeTimer; interval: 900; onTriggered: root.nudged = false }
+  function nudge() {
+    nudged = true
+    nudgeTimer.restart()
+  }
+
+  // The topmost mouse-taking item under a window point, other than the
+  // critter: a widget's own MouseArea, or the bar's slot handler over it.
+  function clickableUnder(item, sx, sy) {
+    var kids = item ? item.children : []
+    for (var i = kids.length - 1; i >= 0; i--) {
+      var c = kids[i]
+      if (!c || c === critter || !c.visible || c.opacity === 0) continue
+      var hit = clickableUnder(c, sx, sy)
+      if (hit) return hit
+      if (c.enabled === false || String(c).indexOf("MouseArea") < 0) continue
+      var q = c.mapFromItem(null, sx, sy)
+      if (q.x >= 0 && q.y >= 0 && q.x < c.width && q.y < c.height) return c
+    }
+    return null
+  }
+
+  // Poked while asleep: eyes open for a moment.
+  property bool stirring: false
+  Timer { id: stirTimer; interval: 1400; onTriggered: root.stirring = false }
+  function stir() {
+    stirring = true
+    stirTimer.restart()
   }
 
   // Busiest first.
@@ -726,8 +775,8 @@ BarWidget {
   // ---------------------------------------------------------------- geometry
 
   // The critter is drawn in the bar window's own content item, so it can
-  // walk past the slot over the whole bar strip. It never takes input, so
-  // every widget under it stays clickable.
+  // walk past the slot over the whole bar strip. It only takes a click over
+  // empty bar; over a widget the click goes to that widget.
   function attach() {
     var win = root.QsWindow ? root.QsWindow.window : null
     var item = win && win.contentItem ? win.contentItem : null
@@ -851,11 +900,14 @@ BarWidget {
     bar: root.bar
     hasVisualContent: true
     labelVisible: false
-    pressable: false
+    // Clickable (focuses Claude Code), but the bed doesn't squash on press.
+    pressable: true
+    pressFeedbackButtons: Qt.NoButton
     fixedWidth: root.vertical ? -1 : 36
     fixedHeight: root.vertical ? root.barSize : -1
     tooltipText: strings.t("tooltip." + (root.coding && root.mood !== "waiting" ? "coding" : root.mood))
-    onPressed: root.hop()
+    // Left click focuses Claude Code; the other buttons just get a hop.
+    onPressed: function(button) { if (button === Qt.LeftButton) root.focusClaude(); else root.hop() }
     onWidthChanged: root.refreshGeometry()
     onXChanged: root.refreshGeometry()
 
@@ -1261,13 +1313,27 @@ BarWidget {
     width: sprite.width
     height: sprite.height
     y: root.groundY + (root.legFrame === 1 ? -1 : 0) + root.hopOffset
-    opacity: 1 - 0.85 * root.warp
+    opacity: (1 - 0.85 * root.warp) * (root.nudged ? 0.35 : 1)
     // Squeezed toward the portal it is going into or coming out of.
     transform: Scale {
       origin.x: (root.warpEntering === (root.portalDir > 0)) ? critter.width : 0
       origin.y: critter.height / 2
       xScale: 1 - 0.85 * root.warp
       yScale: 1 - 0.3 * root.warp
+    }
+
+    // Clicking the critter itself focuses Claude Code too, but only over
+    // empty bar: over another widget the press is passed on to that widget.
+    MouseArea {
+      anchors.fill: parent
+      anchors.margins: -3
+      cursorShape: Qt.PointingHandCursor
+      onPressed: function(mouse) {
+        var p = mapToItem(null, mouse.x, mouse.y)
+        var under = root.clickableUnder(critter.parent, p.x, p.y)
+        mouse.accepted = !under
+      }
+      onClicked: root.focusClaude()
     }
 
     Canvas {
@@ -1277,7 +1343,7 @@ BarWidget {
       antialiasing: false
 
       readonly property string pose: [root.look, root.gaze, root.arms, root.sitting, root.blinking,
-        root.legFrame, root.mood === "sleep"].join(",")
+        root.legFrame, root.mood === "sleep", root.stirring].join(",")
       onPoseChanged: requestPaint()
 
       onPaint: {
@@ -1306,7 +1372,7 @@ BarWidget {
 
         // Eyes are holes in the body: full when looking ahead, the top or
         // bottom two pixels when looking up or down, a slit when shut.
-        var shut = root.blinking || root.mood === "sleep"
+        var shut = root.blinking || (root.mood === "sleep" && !root.stirring)
         var eyes = [4 + root.look, 11 + root.look]
         for (var j = 0; j < eyes.length; j++) {
           var ex = eyes[j] * w, ey = (1 + down) * h
@@ -1366,7 +1432,7 @@ BarWidget {
     // Snoring.
     Text {
       id: zee
-      visible: root.mood === "sleep" && root.motion && !mover.running
+      visible: root.mood === "sleep" && root.motion && !mover.running && !root.stirring
       textFormat: Text.PlainText
       text: "z"
       color: root.bar ? root.bar.barForeground : Commons.Color.foreground

@@ -16,9 +16,18 @@
 
 event="${1:-}"
 dir="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/claude-critter"
-input=$(cat)
+# Parse the hook JSON once, straight from stdin, keeping only the few small
+# fields used below. PostToolUse payloads carry the whole tool output, so the
+# raw JSON is never held in a shell variable, and input past 8 MiB is dropped
+# (jq then fails to parse it and the event is skipped: harmless, the next
+# event sets the mood again). One field per line, newlines flattened.
+mapfile -t f < <({ head -c 8388608; cat >/dev/null; } | jq -r '
+  [.session_id, .agent_id, .agent_type, .tool_name, .cwd,
+   .notification_type, ((.message // "") | tostring | test("[Pp]ermission"))]
+  | map((. // "") | tostring | gsub("[\r\n]"; " ")) | .[]' 2>/dev/null)
+sid=${f[0]-} aid=${f[1]-} atype=${f[2]-} tool=${f[3]-} cwd=${f[4]-}
+ntype=${f[5]-} asks_permission=${f[6]-}
 
-sid=$(jq -r '.session_id // empty' <<<"$input" 2>/dev/null)
 [[ $sid =~ ^[A-Za-z0-9_-]{1,128}$ ]] || exit 0
 
 mkdir -p "$dir" && chmod 700 "$dir" || exit 0
@@ -30,18 +39,17 @@ file="$dir/$sid"
 # a plain pgrep would keep the critter awake forever.
 if [[ $event != SessionEnd ]]; then
   p=$PPID
-  while [[ $p -gt 1 ]]; do
+  while [[ $p =~ ^[0-9]+$ && $p -gt 1 ]]; do
     if [[ $(cat /proc/$p/comm 2>/dev/null) == claude ]]; then
       [[ $(cat "$file.pid" 2>/dev/null) == "$p" ]] || printf '%s\n' "$p" >"$file.pid"
       break
     fi
-    p=$(awk '{ print $4 }' /proc/$p/stat 2>/dev/null) || break
+    # PPid from status: in stat the name may contain spaces ("tmux: server").
+    p=$(awk '/^PPid:/ { print $2; exit }' /proc/$p/status 2>/dev/null)
   done
 fi
 
 # Set when the event comes from inside a subagent.
-aid=$(jq -r '.agent_id // empty' <<<"$input")
-atype=$(jq -r '.agent_type // empty' <<<"$input")
 [[ $aid =~ ^[A-Za-z0-9_-]{1,128}$ ]] || aid=""
 
 colours=(red blue green yellow purple orange pink cyan)
@@ -82,7 +90,7 @@ agent_colour() {
 # A colour for a new subagent: its own, else one no sibling is wearing.
 pick_colour() {
   local c used
-  c=$(agent_colour "$atype" "$(jq -r '.cwd // empty' <<<"$input")")
+  c=$(agent_colour "$atype" "$cwd")
   [[ -n $c ]] && { echo "$c"; return; }
   used=$(cat "$file".sub.* 2>/dev/null | awk '{ print $3 }')
   for c in "${spare[@]}"; do
@@ -104,7 +112,7 @@ if [[ -n $aid ]]; then
   case "$event" in
     SubagentStart | UserPromptSubmit | PostToolUse | PostToolUseFailure) sub_mood thinking ;;
     PreToolUse)
-      case "$(jq -r '.tool_name // ""' <<<"$input")" in
+      case "$tool" in
         Read | Grep | Glob | WebFetch | WebSearch | ToolSearch) sub_mood reading ;;
         Bash | Monitor) sub_mood running ;;
         SubagentHandback) ;;
@@ -126,7 +134,7 @@ case "$event" in
     state=thinking
     ;;
   PreToolUse)
-    case "$(jq -r '.tool_name // ""' <<<"$input")" in
+    case "$tool" in
       Edit | Write | MultiEdit | NotebookEdit)
         state=typing
         # Writing code lasts longer than the tool call: Claude composes the
@@ -143,9 +151,7 @@ case "$event" in
   Notification)
     # Only a prompt that needs the user; the "waiting for your input" nudge
     # after a quiet minute is just idling.
-    type=$(jq -r '.notification_type // ""' <<<"$input")
-    message=$(jq -r '.message // ""' <<<"$input")
-    if [[ $type == permission_prompt || $type == elicitation_dialog || $message =~ [Pp]ermission ]]; then
+    if [[ $ntype == permission_prompt || $ntype == elicitation_dialog || $asks_permission == true ]]; then
       state=waiting
     else
       exit 0

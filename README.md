@@ -18,7 +18,7 @@ A bar widget for the [Omarchy](https://omarchy.org) shell: the little pixel crit
 
 Each subagent Claude Code starts pops out of the critter as a smaller critter in that agent's colour, the same colour Claude Code gives the agent in the terminal. The little ones don't write code: they think (pacing, with a spinner) or run around while their agent works, then run back into the big critter and vanish when it finishes. Agents that Claude Code leaves uncoloured (`general-purpose`, and built-ins such as Explore and Plan) get a colour no other running subagent is using. To give an agent a fixed colour in both places, set `color:` (red, blue, green, yellow, purple, orange, pink or cyan) in its agent definition.
 
-It roams the whole bar, crosses the centre (clock, weather) through a pair of portals, and never covers the workspace numbers. Clicks go through it to the widgets underneath. With reduced motion turned on, it stays in its bed.
+It roams the whole bar, crosses the centre (clock, weather) through a pair of portals, and never covers the workspace numbers. Clicking it, or its bed, brings the Claude Code window to the front (while it stands on another widget, the click goes to that widget instead): the busiest session's, found through tmux, zellij or screen too, and the right window even when one terminal process owns several (ghostty, foot server, `kitty --single-instance`). If the window can't be found, it dims for a moment; asleep, it just opens its eyes. With reduced motion turned on, it stays in its bed.
 
 ## Requirements
 
