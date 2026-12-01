@@ -24,6 +24,21 @@ sid=$(jq -r '.session_id // empty' <<<"$input" 2>/dev/null)
 mkdir -p "$dir" && chmod 700 "$dir" || exit 0
 file="$dir/$sid"
 
+# The Claude Code process running this session (the nearest `claude`
+# ancestor). The widget is awake only while one of these is alive: Claude
+# Code's always-on daemon and spare processes are also called `claude`, so
+# a plain pgrep would keep the critter awake forever.
+if [[ $event != SessionEnd ]]; then
+  p=$PPID
+  while [[ $p -gt 1 ]]; do
+    if [[ $(cat /proc/$p/comm 2>/dev/null) == claude ]]; then
+      [[ $(cat "$file.pid" 2>/dev/null) == "$p" ]] || printf '%s\n' "$p" >"$file.pid"
+      break
+    fi
+    p=$(awk '{ print $4 }' /proc/$p/stat 2>/dev/null) || break
+  done
+fi
+
 # Set when the event comes from inside a subagent.
 aid=$(jq -r '.agent_id // empty' <<<"$input")
 atype=$(jq -r '.agent_type // empty' <<<"$input")
@@ -140,7 +155,7 @@ case "$event" in
   StopFailure) state=idle ;;
   SubagentStart | SubagentStop) exit 0 ;;
   SessionEnd)
-    rm -f "$file" "$file.wrote" "$file".sub.*
+    rm -f "$file" "$file.pid" "$file.wrote" "$file".sub.*
     exit 0
     ;;
   *) exit 0 ;;

@@ -351,15 +351,21 @@ BarWidget {
 
   // ---------------------------------------------------------------- polling
   //
-  // One small shell a second: is any Claude Code session alive (the Chrome
-  // extension's always-on `claude --chrome-native-host` does not count), and what do the
-  // sessions' mood files say. Files untouched for an hour are stale.
+  // One small shell a second: which sessions are alive, and what their mood
+  // files say. A session is alive while the `claude` process the hook
+  // recorded in <session>.pid still runs; a dead one's files are swept.
+  // A session left idle for 15 minutes dozes off too.
   Process {
     id: probe
     running: false
     command: ["sh", "-c",
-      "pgrep -ax claude | grep -qv -- --chrome-native-host && echo alive; " +
-      "[ -d \"$1\" ] && find \"$1\" -maxdepth 1 -type f ! -name '*.tmp' -mmin -60 -exec cat {} + 2>/dev/null; true",
+      "d=$1; [ -d \"$d\" ] || exit 0; cd \"$d\" || exit 0; " +
+      "for p in *.pid; do [ -f \"$p\" ] || continue; s=${p%.pid}; pid=$(cat \"$p\" 2>/dev/null); " +
+      "if [ -n \"$pid\" ] && [ \"$(cat /proc/$pid/comm 2>/dev/null)\" = claude ]; then " +
+      "w=$(cat \"$s\" 2>/dev/null); " +
+      "if [ \"$w\" = idle ] || [ \"$w\" = done ]; then [ -n \"$(find \"$s\" -mmin -15 2>/dev/null)\" ] || continue; fi; " +
+      "echo alive; echo \"$w\"; cat \"$s.wrote\" \"$s\".sub.* 2>/dev/null; " +
+      "else rm -f \"$p\" \"$s\" \"$s.wrote\" \"$s\".sub.*; fi; done; true",
       "sh", root.stateDir]
     stdout: StdioCollector {
       waitForEnd: true
