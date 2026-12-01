@@ -1,0 +1,15 @@
+{
+  "barHeight": 30,
+  "position": "top",
+  "offsetY": 0,
+  "homeFromRight": 220,
+  "leftMargin": 260,
+  "centerGap": 160,
+  "clickCritter": false,
+  "screens": [],
+  "layer": "top",
+  "reduceMotion": false,
+  "themeFile": "",
+  "foreground": "#cdd6f4",
+  "urgent": "#f38ba8"
+}
