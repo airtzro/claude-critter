@@ -1,0 +1,11 @@
+{
+  "tooltip.sleep": "Claude Code dort",
+  "tooltip.idle": "Claude Code vous attend",
+  "tooltip.thinking": "Claude Code réfléchit",
+  "tooltip.reading": "Claude Code lit",
+  "tooltip.typing": "Claude Code écrit",
+  "tooltip.running": "Claude Code lance une commande",
+  "tooltip.working": "Claude Code travaille",
+  "tooltip.waiting": "Claude Code a besoin de vous",
+  "tooltip.coding": "Claude Code écrit du code"
+}

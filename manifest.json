@@ -1,0 +1,24 @@
+{
+  "schemaVersion": 1,
+  "id": "slayz.claude-code",
+  "name": "Claude Code",
+  "version": "3.0.0",
+  "author": "slayz",
+  "description": "The little Claude Code critter: roams the whole bar acting out what Claude Code is doing, and sleeps in its bed when no session runs",
+  "kinds": [
+    "bar-widget"
+  ],
+  "entryPoints": {
+    "barWidget": "BarWidget.qml"
+  },
+  "barWidget": {
+    "displayName": "Claude Code",
+    "description": "Pixel Claude Code critter that roams the bar: thinking, reading, typing, running, waiting, idle and asleep",
+    "category": "AI",
+    "aliases": [
+      "claude",
+      "claude-code"
+    ],
+    "allowMultiple": false
+  }
+}
