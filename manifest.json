@@ -1,9 +1,9 @@
 {
   "schemaVersion": 1,
-  "id": "slayz.claude-code",
+  "id": "airtzro.claude-critter",
   "name": "Claude Code",
   "version": "3.0.0",
-  "author": "slayz",
+  "author": "airtzro",
   "description": "The little Claude Code critter: roams the whole bar acting out what Claude Code is doing, and sleeps in its bed when no session runs",
   "kinds": [
     "bar-widget"

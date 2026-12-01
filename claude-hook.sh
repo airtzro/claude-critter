@@ -1,5 +1,5 @@
 #!/bin/bash
-# Claude Code hook -> mood file for the slayz.claude-code bar critter.
+# Claude Code hook -> mood file for the claude-critter bar widget.
 #
 # Called as `claude-hook.sh <HookEvent>` with the hook's JSON on stdin. Each
 # session gets one file in $XDG_RUNTIME_DIR/claude-critter/ holding a single

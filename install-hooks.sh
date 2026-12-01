@@ -1,7 +1,7 @@
 #!/bin/bash
 # Wire the critter into Claude Code: add its hooks to ~/.claude/settings.json.
 # Safe to re-run: earlier critter hooks are removed before the new ones go in,
-# and every other hook (vault sync, claude-rpc, ...) is left alone.
+# and every other hook is left alone.
 #
 #   ./install-hooks.sh            add or refresh the hooks
 #   ./install-hooks.sh --remove   take them out again
@@ -28,7 +28,7 @@ events_json=$(printf '%s\n' "${events[@]}" | jq -R . | jq -s .)
 
 tmp=$(mktemp "$settings.XXXXXX")
 jq --arg hook "$hook" --argjson events "$events_json" --argjson remove "$remove" '
-  def is_critter: (.command // "") | test("slayz\\.claude-code/claude-hook\\.sh");
+  def is_critter: (.command // "") | test("claude-critter/claude-hook\\.sh");
   # 1. Drop every existing critter hook, then any entry or event left empty.
   .hooks = ((.hooks // {})
     | map_values(map(.hooks |= map(select(is_critter | not)))

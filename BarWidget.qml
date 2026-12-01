@@ -28,7 +28,7 @@ import qs.Ui
 //     ▘▘ ▝▝
 BarWidget {
   id: root
-  moduleName: "slayz.claude-code"
+  moduleName: "airtzro.claude-critter"
 
   implicitWidth: bed.implicitWidth
   implicitHeight: bed.implicitHeight
@@ -94,7 +94,6 @@ BarWidget {
   //
   // Coding = an Edit/Write is running, or one ran in the last 45 s and Claude
   // is thinking (that is when it composes the next edit).
-  property real lastWrote: 0
   property bool coding: false
   property string codePhase: "write"   // next pass: write (go right) or eat (come back)
   property real passStart: 0
@@ -359,7 +358,6 @@ BarWidget {
     }
     alive = isAlive
     reported = priority[best]
-    lastWrote = wrote
     var now = Date.now() / 1000
     coding = isAlive && (reported === "typing" || (reported === "thinking" && now - wrote < 45))
   }
@@ -709,11 +707,11 @@ BarWidget {
       minX = homeX
       maxX = homeX
     } else {
-      // He roams between the workspace numbers on the left and his bed on
+      // It roams between the workspace numbers on the left and its bed on
       // the right, never over either end's widgets.
       minX = Math.min(leftLimit(), homeX)
       maxX = Math.max(minX, homeX)
-      // Workspaces grew under him: step clear.
+      // Workspaces grew under it: step clear.
       if (critter.x < minX && !mover.running && !warping) {
         if (canRoam && mood !== "sleep") walkTo(minX + 4, 40)
         else critter.x = minX
@@ -750,7 +748,7 @@ BarWidget {
     })
   }
 
-  // The left section (menu and workspace numbers) is off limits too: he
+  // The left section (menu and workspace numbers) is off limits too: it
   // roams from just past its right edge. It is the bar's ModuleList whose
   // region is "left".
   property Item leftSection: null
@@ -825,12 +823,10 @@ BarWidget {
     }
   }
 
-  // ---------------------------------------------------------------- critter
-
   // ---------------------------------------------------------------- portals
   //
   // Blue on the left of the cluster, orange on the right, the way it should
-  // be. Shut and invisible except while he is going through.
+  // be. Shut and invisible except while it is going through.
   component Portal: Item {
     id: portal
     property color tint: "#5aa9ff"
@@ -953,6 +949,8 @@ BarWidget {
       }
     }
   }
+
+  // ---------------------------------------------------------------- critter
 
   Item {
     id: critter

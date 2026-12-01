@@ -1,37 +1,73 @@
-# slayz.claude-code — Claude Code bar critter
+# claude-critter
 
-An Omarchy shell bar widget: the pixel Claude Code critter roams the top bar and acts out what Claude Code is doing (thinking, typing, reading, running, waiting), and sleeps when no session runs.
+A bar widget for the [Omarchy](https://omarchy.org) shell: the little pixel critter from Claude Code's welcome screen lives in your top bar and acts out what Claude Code is doing.
 
-## Install on another machine
+| Claude Code is…              | The critter…                                          |
+|------------------------------|-------------------------------------------------------|
+| not running                  | walks back to its bed in the bar and sleeps           |
+| idle, waiting for a prompt   | wanders, looks around, sits, blinks, hops             |
+| thinking                     | paces slowly, eyes up, with Claude's spinner          |
+| reading (Read, Grep, web)    | walks slowly, eyes down                               |
+| writing code (Edit, Write)   | walks right leaving fake code behind it, then eats it |
+| running a command (Bash)     | sprints back and forth                                |
+| using another tool           | trots about                                           |
+| asking for permission        | faces you, waves and hops with a `!`                  |
+| finished a turn              | does a little arms-up double hop                      |
+
+It roams the whole bar, crosses the centre (clock, weather) through a pair of portals, and never covers the workspace numbers. Clicks go through it to the widgets underneath. With reduced motion turned on, it stays in its bed.
+
+## Requirements
+
+- Omarchy with shell plugin support (the `omarchy plugin` command)
+- [Claude Code](https://claude.com/claude-code)
+- `jq`
+
+## Install
+
+1. Add the plugin and enable it on the bar (pick the `right` section when asked):
+
+   ```bash
+   omarchy plugin add https://github.com/airtzro/claude-critter --enable
+   ```
+
+2. Install the Claude Code hooks that tell the critter what Claude is doing:
+
+   ```bash
+   ~/.config/omarchy/plugins/airtzro.claude-critter/install-hooks.sh
+   ```
+
+   This adds one async hook per event to `~/.claude/settings.json`. Your other hooks are not touched, and a backup of the file is saved next to it (`settings.json.bak.<timestamp>`).
+
+3. Restart any Claude Code sessions that are already running so they load the hooks.
+
+To choose exactly where the widget sits, enable it with a placement, for example:
 
 ```bash
-omarchy plugin add <this-repo-url> --enable     # pick section "right"
-~/.config/omarchy/plugins/slayz.claude-code/install-hooks.sh
+omarchy plugin enable airtzro.claude-critter --section right --before <other-widget-id>
 ```
-
-To put it just before the Agents widget, as on the desktop:
-
-```bash
-omarchy plugin enable slayz.claude-code --section right --before slayz.agents
-```
-
-Restart any running Claude Code sessions so they load the hooks.
 
 ## Update
 
 ```bash
-omarchy plugin update slayz.claude-code
+omarchy plugin update airtzro.claude-critter
 ```
 
-If a new version adds hook events, re-run `install-hooks.sh`. It is idempotent.
+If an update adds hook events, run `install-hooks.sh` again. It is safe to re-run: it replaces its own hooks and leaves the rest alone.
 
 ## Uninstall
 
 ```bash
-~/.config/omarchy/plugins/slayz.claude-code/install-hooks.sh --remove
-omarchy plugin remove slayz.claude-code
+~/.config/omarchy/plugins/airtzro.claude-critter/install-hooks.sh --remove
+omarchy plugin remove airtzro.claude-critter
 ```
 
-## Requirements
+## How it works
 
-`jq`, Omarchy shell with plugin support, Claude Code.
+- `claude-hook.sh` runs on Claude Code hook events and writes one word (the session's current mood) to `$XDG_RUNTIME_DIR/claude-critter/<session-id>`.
+- `BarWidget.qml` checks once a second whether a `claude` process is running and reads those files. With several sessions open, the busiest mood wins.
+- The fake code it writes takes its syntax colours from your current Omarchy theme.
+
+## Troubleshooting
+
+- **It sleeps while Claude Code is running:** check that the hooks are in `~/.claude/settings.json` (search for `claude-hook.sh`), then restart the session.
+- **It's awake but never changes mood:** make sure `jq` is installed. The hook needs it to read the event data.
