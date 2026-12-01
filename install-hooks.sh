@@ -14,7 +14,7 @@ here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 hook="$here/claude-hook.sh"
 settings="$HOME/.claude/settings.json"
 events=(SessionStart UserPromptSubmit PreToolUse PostToolUse PostToolUseFailure
-        Notification Stop StopFailure SessionEnd)
+        Notification Stop StopFailure SessionEnd SubagentStart SubagentStop)
 
 chmod +x "$hook"
 mkdir -p "$(dirname "$settings")"

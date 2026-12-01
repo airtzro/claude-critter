@@ -14,6 +14,8 @@ A bar widget for the [Omarchy](https://omarchy.org) shell: the little pixel crit
 | asking for permission        | faces you, waves and hops with a `!`                  |
 | finished a turn              | does a little arms-up double hop                      |
 
+Each subagent Claude Code starts pops out of the critter as a smaller critter in that agent's colour, the same colour Claude Code gives the agent in the terminal. The little ones don't write code: they think (pacing, with a spinner) or run around while their agent works, then run back into the big critter and vanish when it finishes. Agents that Claude Code leaves uncoloured (`general-purpose`, and built-ins such as Explore and Plan) get a colour no other running subagent is using. To give an agent a fixed colour in both places, set `color:` (red, blue, green, yellow, purple, orange, pink or cyan) in its agent definition.
+
 It roams the whole bar, crosses the centre (clock, weather) through a pair of portals, and never covers the workspace numbers. Clicks go through it to the widgets underneath. With reduced motion turned on, it stays in its bed.
 
 ## Requirements
@@ -64,6 +66,7 @@ omarchy plugin remove airtzro.claude-critter
 ## How it works
 
 - `claude-hook.sh` runs on Claude Code hook events and writes one word (the session's current mood) to `$XDG_RUNTIME_DIR/claude-critter/<session-id>`.
+- Each running subagent gets its own file, `<session-id>.sub.<agent-id>`, holding its colour (from the `color:` in its agent definition) and its mood.
 - `BarWidget.qml` checks once a second whether a `claude` process is running and reads those files. With several sessions open, the busiest mood wins.
 - The fake code it writes takes its syntax colours from your current Omarchy theme.
 

@@ -1,6 +1,6 @@
 {
   "tooltip.sleep": "Claude Code dort",
-  "tooltip.idle": "Claude Code vous attend",
+  "tooltip.idle": "Claude Code est prêt",
   "tooltip.thinking": "Claude Code réfléchit",
   "tooltip.reading": "Claude Code lit",
   "tooltip.typing": "Claude Code écrit",

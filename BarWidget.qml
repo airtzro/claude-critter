@@ -18,6 +18,12 @@ import qs.Ui
 //   typing    stands and taps away with both arms (Edit, Write)
 //   running   sprints back and forth (Bash)
 //   working   trots about (any other tool, subagents)
+//
+// Each subagent Claude spawns pops out of it as a smaller critter in that
+// agent's colour, the same colour Claude Code gives the agent in the
+// terminal. The little ones never write code: they think (pacing, spinner)
+// or run around while their agent works, then run back into the big one and
+// vanish when it finishes.
 //   waiting   faces you, waves and hops with a "!" (permission prompt)
 //   done      a little arms-up double hop, then idle
 //
@@ -100,6 +106,33 @@ BarWidget {
   property real eatPlan: NaN
   property bool munching: false
   property real penX: NaN
+
+  // ---------------------------------------------------------------- subagents
+  //
+  // One small critter per running subagent: {aid, colour, mood, leaving}.
+  ListModel { id: minis }
+
+  // Claude Code's own subagent colours (its dark theme).
+  readonly property var subPalette: ({ red: "#dc2626", blue: "#6a9bcc", green: "#16a34a", yellow: "#ca8a04",
+                                       purple: "#827dbd", orange: "#d97757", pink: "#c46686", cyan: "#0891b2" })
+
+  function syncMinis(subs) {
+    for (var i = minis.count - 1; i >= 0; i--) {
+      var m = minis.get(i)
+      var s = subs[m.aid]
+      delete subs[m.aid]
+      if (m.leaving) continue
+      if (!s) minis.setProperty(i, "leaving", true)
+      else if (m.mood !== s.mood) minis.setProperty(i, "mood", s.mood)
+    }
+    for (var id in subs)
+      if (minis.count < 8) minis.append({ aid: id, colour: subs[id].colour, mood: subs[id].mood, leaving: false })
+  }
+
+  function dropMini(aid) {
+    for (var i = 0; i < minis.count; i++)
+      if (minis.get(i).aid === aid) { minis.remove(i); return }
+  }
 
   ListModel { id: codeTokens }   // live code, ordered by x: {tx, w, k, txt}
   ListModel { id: crumbs }       // tokens being eaten, for their exit animation
@@ -318,13 +351,14 @@ BarWidget {
 
   // ---------------------------------------------------------------- polling
   //
-  // One small shell a second: is any Claude Code alive, and what do the
+  // One small shell a second: is any Claude Code session alive (the Chrome
+  // extension's always-on `claude --chrome-native-host` does not count), and what do the
   // sessions' mood files say. Files untouched for an hour are stale.
   Process {
     id: probe
     running: false
     command: ["sh", "-c",
-      "pgrep -x claude >/dev/null && echo alive; " +
+      "pgrep -ax claude | grep -qv -- --chrome-native-host && echo alive; " +
       "[ -d \"$1\" ] && find \"$1\" -maxdepth 1 -type f ! -name '*.tmp' -mmin -60 -exec cat {} + 2>/dev/null; true",
       "sh", root.stateDir]
     stdout: StdioCollector {
@@ -349,9 +383,15 @@ BarWidget {
     var isAlive = false
     var best = priority.length - 1
     var wrote = 0
+    var subs = {}
     for (var i = 0; i < lines.length && i < 256; i++) {
       var word = lines[i].trim()
       if (word === "alive") { isAlive = true; continue }
+      if (word.indexOf("sub ") === 0) {
+        var f = word.split(/\s+/)
+        if (f.length >= 4 && subPalette[f[2]]) subs[f[1]] = { colour: f[2], mood: f[3] }
+        continue
+      }
       if (word.indexOf("wrote ") === 0) { wrote = Math.max(wrote, Number(word.slice(6)) || 0); continue }
       var rank = priority.indexOf(word)
       if (rank >= 0 && rank < best) best = rank
@@ -360,6 +400,7 @@ BarWidget {
     reported = priority[best]
     var now = Date.now() / 1000
     coding = isAlive && (reported === "typing" || (reported === "thinking" && now - wrote < 45))
+    syncMinis(isAlive ? subs : {})
   }
 
   // ---------------------------------------------------------------- moods
@@ -688,6 +729,7 @@ BarWidget {
     if (host !== item) {
       critter.parent = item
       trail.parent = item
+      minisLayer.parent = item
       portalLeft.parent = item
       portalRight.parent = item
       host = item
@@ -792,7 +834,7 @@ BarWidget {
   }
 
   Component.onCompleted: Qt.callLater(attach)
-  Component.onDestruction: { critter.visible = false; trail.visible = false; portalLeft.visible = false; portalRight.visible = false }
+  Component.onDestruction: { critter.visible = false; trail.visible = false; minisLayer.visible = false; portalLeft.visible = false; portalRight.visible = false }
   onCanRoamChanged: if (canRoam && mood !== "sleep") { brain.interval = 200; brain.restart() }
 
   // ---------------------------------------------------------------- the bed
@@ -945,6 +987,261 @@ BarWidget {
           NumberAnimation { target: crumb; property: "y"; to: root.codeY - 4; duration: Style.duration(160); easing.type: Easing.OutCubic }
           NumberAnimation { target: crumb; property: "scale"; to: 0.2; duration: Style.duration(160); easing.type: Easing.OutCubic }
           NumberAnimation { target: crumb; property: "opacity"; to: 0; duration: Style.duration(160); easing.type: Easing.OutCubic }
+        }
+      }
+    }
+  }
+
+  // ---------------------------------------------------------------- little critters
+  //
+  // The subagents. Same sprite at half size, in their agent's colour. They
+  // share the big one's ground, range and portals (they blink through the
+  // centre cluster instead of opening the big portals).
+  Item {
+    id: minisLayer
+    z: 998
+    visible: root.canRoam
+
+    Repeater {
+      model: minis
+      delegate: Item {
+        id: mini
+        readonly property string aid: model.aid
+        readonly property string mm: model.mood
+        readonly property bool leaving: model.leaving
+        readonly property color tint: root.subPalette[model.colour] || root.subPalette.blue
+        readonly property bool moving: walker.running
+        property int look: 0
+        property string gaze: "up"
+        property int legFrame: 0
+        property bool blink: false
+        property real hop: 0
+        property real warp: 0
+        property real appear: 0
+        property real routeTarget: NaN
+        property real routeSpeed: 40
+        property int legMs: 120
+
+        width: 16
+        height: 10
+        y: root.groundY + critter.height - height + (legFrame === 1 ? -1 : 0) + hop
+        opacity: appear * (1 - 0.85 * warp)
+        transform: Scale {
+          origin.x: mini.width / 2
+          origin.y: mini.height
+          xScale: (0.4 + 0.6 * mini.appear) * (1 - 0.8 * mini.warp)
+          yScale: (0.4 + 0.6 * mini.appear) * (1 - 0.3 * mini.warp)
+        }
+
+        function rnd(a, b) { return a + Math.random() * (b - a) }
+        function side(v) { return v + width / 2 < (root.gateL + root.gateR) / 2 ? -1 : 1 }
+        function doorFor(s) { return s < 0 ? root.leftDoor + critter.width - width : root.rightDoor }
+
+        function walkTo(target, speed) {
+          target = root.clampX(target)
+          if (root.hasGate) {
+            var lo = doorFor(-1), hi = doorFor(1)
+            if (target > lo && target < hi) target = target - lo < hi - target ? lo : hi
+            if (side(x) !== side(target)) {
+              routeTarget = target
+              routeSpeed = speed
+              target = doorFor(side(x))
+            }
+          }
+          var d = Math.abs(target - x)
+          if (d < 1) { arrive(); return }
+          look = target > x ? 1 : -1
+          legMs = speed > 90 ? 60 : (speed > 45 ? 90 : 140)
+          walker.to = target
+          walker.duration = Style.duration(Math.max(100, d / speed * 1000))
+          walker.restart()
+        }
+
+        function arrive() {
+          legFrame = 0
+          if (!isNaN(routeTarget)) { blinkThrough.restart(); return }
+          if (leaving) { goodbye.restart(); return }
+          step()
+        }
+
+        function wait(ms) { brain.interval = Math.max(60, ms); brain.restart() }
+
+        function step() {
+          if (leaving || !root.canRoam || goodbye.running) return
+          var r = Math.random()
+          var dir = Math.random() < 0.5 ? -1 : 1
+          if (mm === "thinking") {
+            gaze = "up"
+            if (r < 0.55) walkTo(x + dir * rnd(8, 28), 14)
+            else { look = Math.floor(rnd(-1, 2)); wait(rnd(600, 1500)) }
+          } else if (mm === "reading") {
+            gaze = "down"
+            if (r < 0.7) walkTo(x + dir * rnd(20, 70), 26)
+            else wait(rnd(400, 900))
+          } else if (mm === "running") {
+            gaze = "mid"
+            var t = rnd(root.minX, root.maxX)
+            if (Math.abs(t - x) < 70) t = x < (root.minX + root.maxX) / 2 ? root.maxX - rnd(0, 60) : root.minX + rnd(0, 60)
+            walkTo(t, rnd(100, 140))
+          } else {
+            gaze = "mid"
+            if (r < 0.8) walkTo(x + rnd(-150, 150), rnd(55, 75))
+            else { jump.restart(); wait(rnd(300, 700)) }
+          }
+        }
+
+        // Back into the big critter, then gone.
+        function leave() {
+          brain.stop()
+          walker.stop()
+          if (!blinkThrough.running) headHome()   // else once through
+        }
+
+        function headHome() { walkTo(critter.x + (critter.width - width) / 2, 120) }
+
+        onLeavingChanged: if (leaving && !arrival.running) leave()
+        onMmChanged: {
+          if (leaving || arrival.running || blinkThrough.running) return
+          walker.stop()
+          routeTarget = NaN
+          wait(120)
+        }
+
+        Component.onCompleted: {
+          x = critter.x + (critter.width - width) / 2
+          arrival.start()
+        }
+
+        NumberAnimation {
+          id: walker
+          target: mini
+          property: "x"
+          easing.type: Easing.Linear
+          onFinished: mini.arrive()
+        }
+
+        Timer { id: brain; onTriggered: mini.step() }
+
+        // Pops out of the big one.
+        SequentialAnimation {
+          id: arrival
+          ParallelAnimation {
+            NumberAnimation { target: mini; property: "appear"; to: 1; duration: Style.duration(220); easing.type: Easing.OutCubic }
+            NumberAnimation { target: mini; property: "hop"; to: -6; duration: Style.duration(160); easing.type: Easing.OutCubic }
+          }
+          NumberAnimation { target: mini; property: "hop"; to: 0; duration: Style.duration(160); easing.type: Easing.OutQuad }
+          ScriptAction { script: mini.leaving ? mini.leave() : mini.step() }
+        }
+
+        SequentialAnimation {
+          id: jump
+          NumberAnimation { target: mini; property: "hop"; to: -4; duration: Style.duration(120); easing.type: Easing.OutCubic }
+          NumberAnimation { target: mini; property: "hop"; to: 0; duration: Style.duration(150); easing.type: Easing.OutQuad }
+        }
+
+        // Through the centre cluster in a blink.
+        SequentialAnimation {
+          id: blinkThrough
+          NumberAnimation { target: mini; property: "warp"; to: 1; duration: Style.duration(180); easing.type: Easing.OutCubic }
+          ScriptAction { script: mini.x = mini.doorFor(mini.side(mini.routeTarget)) }
+          NumberAnimation { target: mini; property: "warp"; to: 0; duration: Style.duration(180); easing.type: Easing.OutCubic }
+          ScriptAction {
+            script: {
+              var t = mini.routeTarget
+              mini.routeTarget = NaN
+              if (mini.leaving) mini.headHome()
+              else mini.walkTo(t, mini.routeSpeed)
+            }
+          }
+        }
+
+        SequentialAnimation {
+          id: goodbye
+          NumberAnimation { target: mini; property: "hop"; to: -3; duration: Style.duration(110); easing.type: Easing.OutCubic }
+          ParallelAnimation {
+            NumberAnimation { target: mini; property: "hop"; to: 0; duration: Style.duration(160); easing.type: Easing.OutQuad }
+            NumberAnimation { target: mini; property: "appear"; to: 0; duration: Style.duration(200); easing.type: Easing.OutCubic }
+          }
+          ScriptAction { script: Qt.callLater(root.dropMini, mini.aid) }
+        }
+
+        Timer {
+          interval: mini.legMs
+          repeat: true
+          running: walker.running
+          onTriggered: mini.legFrame = 1 - mini.legFrame
+          onRunningChanged: if (!running) mini.legFrame = 0
+        }
+
+        // Looking around while it stands and thinks.
+        Timer {
+          interval: 700
+          repeat: true
+          running: root.motion && !walker.running && mini.mm === "thinking" && !mini.leaving
+          onTriggered: mini.look = Math.floor(mini.rnd(-1, 2))
+        }
+
+        Timer {
+          interval: 3000 + Math.random() * 3000
+          repeat: true
+          running: root.motion
+          onTriggered: { mini.blink = true; unblinkMini.restart() }
+        }
+        Timer { id: unblinkMini; interval: 120; onTriggered: mini.blink = false }
+
+        Canvas {
+          id: miniSprite
+          width: 16
+          height: 10
+          antialiasing: false
+          readonly property bool pumping: mini.moving && mini.mm !== "thinking" && mini.mm !== "reading"
+          readonly property string pose: [mini.look, mini.gaze, mini.legFrame, mini.blink, pumping, mini.tint].join(",")
+          onPoseChanged: requestPaint()
+
+          onPaint: {
+            var ctx = getContext("2d")
+            ctx.reset()
+            ctx.fillStyle = mini.tint
+            function cells(c, r, n) { ctx.fillRect(c, r * 2, n, 2) }
+            cells(2, 0, 12)
+            cells(2, 1, 12)
+            cells(2, 2, 12)
+            cells(2, 3, 12)
+            // Arms swing while it runs.
+            var up = pumping ? mini.legFrame : -1
+            cells(0, up === 0 ? 1 : 2, 2)
+            cells(14, up === 1 ? 1 : 2, 2)
+            var legs = mini.legFrame === 0 ? [3, 5, 10, 12] : [4, 6, 9, 11]
+            for (var i = 0; i < legs.length; i++) cells(legs[i], 4, 1)
+            var eyes = [4 + mini.look, 11 + mini.look]
+            for (var j = 0; j < eyes.length; j++) {
+              if (mini.blink) continue
+              if (mini.gaze === "up") ctx.clearRect(eyes[j], 2, 1, 1)
+              else if (mini.gaze === "down") ctx.clearRect(eyes[j], 3, 1, 1)
+              else ctx.clearRect(eyes[j], 2, 1, 2)
+            }
+          }
+        }
+
+        // Its own little spinner while it thinks.
+        Text {
+          id: miniSpin
+          property int frame: 0
+          readonly property var glyphs: ["·", "✢", "✶", "✻", "✽", "✻", "✶", "✢"]
+          visible: mini.mm === "thinking" && !mini.leaving
+          textFormat: Text.PlainText
+          text: glyphs[frame % glyphs.length]
+          color: mini.tint
+          font.pixelSize: 7
+          font.bold: true
+          x: mini.look > 0 ? -6 : mini.width
+          y: -5
+          Timer {
+            interval: 130
+            repeat: true
+            running: miniSpin.visible && root.motion
+            onTriggered: miniSpin.frame = (miniSpin.frame + 1) % miniSpin.glyphs.length
+          }
         }
       }
     }
