@@ -2,6 +2,8 @@
 
 A bar widget for the [Omarchy](https://omarchy.org) shell: the little pixel critter from Claude Code's welcome screen lives in your top bar and acts out what Claude Code is doing.
 
+![The critter writing code across the bar while two subagent critters follow it](preview.png)
+
 | Claude Code is…              | The critter…                                          |
 |------------------------------|-------------------------------------------------------|
 | not running                  | walks back to its bed in the bar and sleeps           |
@@ -22,7 +24,9 @@ It roams the whole bar, crosses the centre (clock, weather) through a pair of po
 
 - Omarchy with shell plugin support (the `omarchy plugin` command)
 - [Claude Code](https://claude.com/claude-code)
-- `jq`
+- `jq` (used by the hook and the hook installer)
+
+No other dependencies: nothing is downloaded, no packages are installed, no root access is needed.
 
 ## Install
 
@@ -38,7 +42,7 @@ It roams the whole bar, crosses the centre (clock, weather) through a pair of po
    ~/.config/omarchy/plugins/airtzro.claude-critter/install-hooks.sh
    ```
 
-   This adds one async hook per event to `~/.claude/settings.json`. Your other hooks are not touched, and a backup of the file is saved next to it (`settings.json.bak.<timestamp>`).
+   This step is opt-in: the plugin never edits your Claude Code settings on its own. It adds one async hook per event to `~/.claude/settings.json`. Your other hooks are not touched, and a backup of the file is saved next to it (`settings.json.bak.<timestamp>`).
 
 3. Restart any Claude Code sessions that are already running so they load the hooks.
 
@@ -74,3 +78,9 @@ omarchy plugin remove airtzro.claude-critter
 
 - **It sleeps while Claude Code is running:** check that the hooks are in `~/.claude/settings.json` (search for `claude-hook.sh`), then restart the session.
 - **It's awake but never changes mood:** make sure `jq` is installed. The hook needs it to read the event data.
+
+## License
+
+[GPL-3.0](LICENSE).
+
+claude-critter is a fan-made widget. It is not affiliated with or endorsed by Anthropic. Claude and Claude Code are trademarks of Anthropic.
